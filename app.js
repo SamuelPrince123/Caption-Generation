@@ -1,10 +1,10 @@
 import { groupWords, srt, drawCaption } from "./captions.js";
+import { renderVideo } from "./video-export.js";
 
 const $ = id => document.getElementById(id);
 const video = $("video"), overlay = $("overlay"), ctx = overlay.getContext("2d");
 let file = null, url = null, cues = [], worker = null, busy = false, job = 0, mode = null;
-let recorder = null, exportCancelled = false, audioGraph = null, frame = 0;
-let exportStream = null, exportResolve = null, exportReject = null;
+let frame = 0, exportAbort = null, exportUrl = null;
 
 function status(text, fraction = null, moving = false) {
   $("status").textContent = text;
@@ -40,6 +40,8 @@ function loadFile(next) {
   }
   video.pause();
   if (url) URL.revokeObjectURL(url);
+  if (exportUrl) { URL.revokeObjectURL(exportUrl); exportUrl = null; }
+  $("export-result").hidden = true;
   file = next; cues = []; url = URL.createObjectURL(next);
   $("filename").textContent = next.name;
   $("duration").textContent = "";
@@ -199,79 +201,59 @@ const mime = typeof MediaRecorder !== "undefined" ? mimeTypes.find(t => MediaRec
 const extension = mime?.startsWith("video/mp4") ? "mp4" : "webm";
 $("format-note").textContent = mime ? `Exports ${extension.toUpperCase()} in real time. Keep this tab open.` : "Video export is unavailable in this browser. Try Chrome or Edge.";
 if (!mime) $("export").title = "MediaRecorder is unavailable";
-function seekToStart() {
-  if (video.currentTime < .01) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { video.removeEventListener("seeked", done); reject(new Error("Could not seek to the beginning.")); }, 10000);
-    function done() { clearTimeout(timer); resolve(); }
-    video.addEventListener("seeked", done, { once: true }); video.currentTime = 0;
-  });
-}
-async function getAudioGraph() {
-  if (!audioGraph) {
-    const ac = new AudioContext();
-    const source = ac.createMediaElementSource(video);
-    const destination = ac.createMediaStreamDestination();
-    source.connect(ac.destination); source.connect(destination);
-    audioGraph = { ac, destination };
-  }
-  await audioGraph.ac.resume();
-  return audioGraph;
-}
+
 $("export").addEventListener("click", async () => {
   if (!file || !cues.length || busy) return;
   if (!mime || !HTMLCanvasElement.prototype.captureStream) {
     status("Export is unavailable in this browser. Try Chrome or Edge."); return;
   }
-  mode = "export"; setBusy(true); video.pause(); exportCancelled = false;
-  status("Preparing video export…", null, true);
+  mode = "export"; setBusy(true); video.pause();
+  exportAbort = new AbortController();
+  $("export-result").hidden = true;
+  status("Preparing a silent export. Your preview will stay paused…", null, true);
+  let lastUpdate = 0;
+  const started = performance.now();
   try {
-    const graph = await getAudioGraph();
-    await seekToStart();
-    if (exportCancelled) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-    const pen = canvas.getContext("2d");
-    function draw() {
-      pen.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const cue = active(video.currentTime);
-      if (cue) drawCaption(pen, cue.text, canvas.width, canvas.height, $("size").value, $("position").value);
-      status(`Exporting ${extension.toUpperCase()} · ${Math.round(video.currentTime / video.duration * 100)}%`, video.currentTime / video.duration);
-      frame = requestAnimationFrame(draw);
-    }
-    const picture = canvas.captureStream(30);
-    exportStream = new MediaStream([...picture.getVideoTracks(), ...graph.destination.stream.getAudioTracks()]);
-    recorder = new MediaRecorder(exportStream, { mimeType: mime, videoBitsPerSecond: 8000000 });
-    const chunks = [];
-    const finished = new Promise((resolve, reject) => { exportResolve = resolve; exportReject = reject; });
-    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-    recorder.onerror = e => exportReject(e.error || new Error("Recording failed."));
-    recorder.onstop = () => exportResolve();
-    const ended = () => { if (recorder?.state === "recording") recorder.stop(); };
-    video.addEventListener("ended", ended, { once: true });
-    try {
-      draw(); recorder.start(1000); await video.play(); await finished;
-      if (!exportCancelled && chunks.length) {
-        const actual = recorder.mimeType || mime;
-        const ext = actual.includes("mp4") ? "mp4" : "webm";
-        download(new Blob(chunks, { type: actual }), base() + "-captioned." + ext);
-        status(`${ext.toUpperCase()} exported. Your download is ready.`, 1);
-        alert(`Export complete. Your captioned ${ext.toUpperCase()} is ready to download.`);
-      } else status("Export cancelled.");
-    } finally { video.removeEventListener("ended", ended); }
-  } catch (e) { status("Export failed: " + (e.message || e)); }
-  finally {
-    cancelAnimationFrame(frame); video.pause();
-    if (recorder && recorder.state !== "inactive") recorder.stop();
-    exportStream?.getVideoTracks().forEach(t => t.stop());
-    recorder = null; exportStream = null; exportResolve = null; exportReject = null;
-    mode = null; setBusy(false); paint();
+    const blob = await renderVideo({
+      url, mime, signal: exportAbort.signal,
+      paint: (pen, time, width, height) => {
+        const cue = active(time);
+        if (cue) drawCaption(pen, cue.text, width, height, $("size").value, $("position").value);
+      },
+      progress: (time, duration) => {
+        const now = performance.now();
+        if (now - lastUpdate < 300) return;
+        lastUpdate = now;
+        if (time <= 0) {
+          status("Starting video rendering…", null, true);
+          return;
+        }
+        const percent = Math.min(100, time / duration * 100);
+        status("Exporting " + extension.toUpperCase() + " · " + percent.toFixed(1) +
+          "% · " + clock(time) + " / " + clock(duration) +
+          " · elapsed " + clock((now - started) / 1000), time / duration);
+      }
+    });
+    if (exportAbort.signal.aborted) return;
+    if (exportUrl) URL.revokeObjectURL(exportUrl);
+    exportUrl = URL.createObjectURL(blob);
+    const actual = blob.type.includes("mp4") ? "mp4" : "webm";
+    const link = $("download-export");
+    link.href = exportUrl;
+    link.download = base() + "-captioned." + actual;
+    $("export-result").hidden = false;
+    status("Export complete · 100%. Your download is ready.", 1);
+    link.click();
+  } catch (e) {
+    if (e.name === "AbortError" || exportAbort?.signal.aborted) status("Export cancelled.");
+    else status("Export failed: " + (e.message || e));
+  } finally {
+    exportAbort = null; mode = null; setBusy(false); paint();
   }
 });
 $("cancel").addEventListener("click", () => {
   if (mode === "export") {
-    exportCancelled = true; video.pause();
-    if (recorder?.state === "recording") recorder.stop();
+    exportAbort?.abort();
     status("Stopping export…", null, true);
   } else if (busy) {
     ++job;
