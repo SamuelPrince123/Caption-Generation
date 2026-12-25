@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10111b">
+  <title>Caption Studio · Browser editor</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">CC</span><span>Caption Studio</span></div>
+    <span class="privacy"><span class="dot"></span> Local processing</span>
+  </header>
+  <main>
+    <section class="intro">
+      <div class="eyebrow">VIDEO CAPTION EDITOR</div>
+      <h1>Give your narration a voice on screen.</h1>
+      <p>Generate, refine and export captions right in your browser.</p>
+    </section>
+    <section class="workspace">
+      <div class="panel preview-panel">
+        <div class="panel-heading"><div><span class="eyebrow">01 / VIDEO</span><h2>Preview</h2></div>
+          <button id="open" class="button secondary" type="button">Open video</button>
+          <input id="file" type="file" accept="video/*" hidden>
+        </div>
+        <div id="dropzone" class="dropzone">
+          <div id="empty" class="empty">
+            <span class="empty-icon" aria-hidden="true">▧</span>
+            <strong>Drop a video here</strong>
+            <span>or choose Open video above</span>
+          </div>
+          <div id="stage" class="stage" hidden>
+            <video id="video" controls playsinline preload="metadata"></video>
+            <canvas id="overlay" aria-hidden="true"></canvas>
+          </div>
+        </div>
+        <div class="file-info"><span id="filename">No video selected</span><span id="duration"></span></div>
+        <div class="divider"></div>
+        <div class="panel-heading compact"><div><span class="eyebrow">02 / SPEECH</span><h2>Generate captions</h2></div></div>
+        <div class="control-row">
+          <label class="field">Narration language
+            <select id="language">
+              <option value="auto">Auto-detect</option><option value="english">English</option>
+              <option value="hindi">Hindi</option><option value="nepali">Nepali</option>
+              <option value="bengali">Bengali</option><option value="urdu">Urdu</option>
+              <option value="spanish">Spanish</option><option value="french">French</option>
+              <option value="arabic">Arabic</option><option value="chinese">Chinese</option>
+            </select>
+          </label>
+          <button id="generate" class="button primary" disabled>Generate captions</button>
+          <button id="cancel" class="button secondary" disabled>Cancel</button>
+        </div>
+        <div class="progress-area" aria-live="polite">
+          <div class="progress-track" role="presentation"><div id="progress"></div></div>
+          <div id="status">Open a video to begin. The speech model downloads on first use.</div>
+        </div>
+      </div>
+      <div class="panel editor-panel">
+        <div class="panel-heading"><div><span class="eyebrow">03 / CAPTIONS</span><h2>Caption editor</h2></div><span id="count" class="badge">0 lines</span></div>
+        <div class="style-card">
+          <div class="style-sample">Caption style</div>
+          <div><strong>Bold outline</strong><small>White text · dark outline · soft shadow</small></div>
+        </div>
+        <div class="style-controls">
+          <label class="field">Size<select id="size"><option>Small</option><option selected>Medium</option><option>Large</option></select></label>
+          <label class="field">Position<select id="position"><option>Top</option><option>Middle</option><option selected>Bottom</option></select></label>
+        </div>
+        <div class="list-heading"><strong>Caption lines</strong><button id="add" class="text-button" disabled>+ Add line</button></div>
+        <div id="lines" class="lines"><p class="empty-lines">Generated captions will appear here. You can edit their text and timing.</p></div>
+        <div class="divider"></div>
+        <div class="export-actions">
+          <button id="srt" class="button secondary" disabled>Save SRT</button>
+          <button id="export" class="button primary" disabled>Export video</button>
+        </div>
+        <p id="format-note" class="note">Export format depends on your browser.</p>
+      </div>
+    </section>
+    <footer>Files stay on your device. Model files are fetched from Hugging Face on first use.</footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
